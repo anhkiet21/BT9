@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+    layout:decorate="~{layout/layout.html}">
+
+<head>
+    <title th:text="${product != null && product.id != null} ? 'Edit Product' : 'Add Product'">Product Form</title>
+    <meta name="_csrf" th:content="${_csrf.token}" />
+    <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+</head>
+
+<body layout:fragment="content">
+    <div class="container mt-5">
+        <h2 th:text="${product != null && product.id != null} ? 'Edit Product' : 'Add Product'">Product Form</h2>
+
+        <form id="productForm" enctype="multipart/form-data" novalidate>
+            <input type="hidden" id="productId" th:value="${product != null ? product.id : ''}" />
+
+            <div class="mb-3">
+                <label for="name" class="form-label">Name</label>
+                <input type="text" id="name" name="name" th:value="${product != null ? product.name : ''}"
+                    class="form-control" required />
+            </div>
+
+            <div class="mb-3">
+                <label for="description" class="form-label">Description</label>
+                <textarea id="description" name="description" class="form-control" rows="2"
+                    th:text="${product != null ? product.description : ''}"></textarea>
+            </div>
+
+            <div class="mb-3">
+                <label for="price" class="form-label">Price</label>
+                <input type="number" step="0.01" id="price" name="price"
+                    th:value="${product != null && product.price != null ? product.price : ''}" class="form-control"
+                    required />
+            </div>
+
+            <div class="mb-3">
+                <label for="userId" class="form-label">Owner (User)</label>
+                <select id="userId" name="userId" class="form-select">
+                    <option value="">-- none --</option>
+                    <option th:each="u : ${users}" th:value="${u.id}"
+                        th:text="${u.fullname != null ? u.fullname : u.email}"
+                        th:selected="${product != null and product.user != null and product.user.id == u.id}">User
+                    </option>
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label for="categoryId" class="form-label">Categories</label>
+                <select id="categoryId" name="categoryId" class="form-select">
+                    <option value="">-- select category --</option>
+                    <option th:each="cat : ${categories}" th:value="${cat.id}" th:text="${cat.name}"
+                        th:selected="${product != null and product.categories != null and product.categories.contains(cat)}">
+                        Cat</option>
+                </select>
+                <small class="form-text text-muted">Form sends one categoryId. Extend if multiple required.</small>
+            </div>
+
+            <div class="mb-3">
+                <label for="file" class="form-label">Image</label>
+                <input type="file" id="file" name="file" class="form-control" accept="image/*" />
+                <div th:if="${product != null && product.imageUrl != null}" style="margin-top:10px;">
+                    <img th:src="${product.imageUrl.startsWith('http') ? product.imageUrl : '/uploads/' + product.imageUrl}"
+                        alt="image" width="120" height="120" />
+                </div>
+                <img id="previewImage" src="" alt="preview" width="120" height="120"
+                    style="display:none;margin-top:10px;" />
+            </div>
+
+            <div id="formMessage" class="mb-3 text-danger" style="display:none"></div>
+
+            <button type="button" class="btn btn-primary" onclick="submitProduct()"
+                th:text="${product != null && product.id != null} ? 'Update' : 'Create'">Submit</button>
+            <a th:href="@{/products}" class="btn btn-secondary">Cancel</a>
+        </form>
+    </div>
+
+    <script>
+        // CSRF helper
+        function getCsrfHeader() {
+            const headerMeta = document.querySelector('meta[name="_csrf_header"]');
+            const tokenMeta = document.querySelector('meta[name="_csrf"]');
+            if (headerMeta && tokenMeta) {
+                return { header: headerMeta.getAttribute('content'), token: tokenMeta.getAttribute('content') };
+            }
+            const match = document.cookie.match(/(^|;)\\s*XSRF-TOKEN=([^;]+)/);
+            if (match) {
+                return { header: 'X-XSRF-TOKEN', token: decodeURIComponent(match[2]) };
+            }
+            return null;
+        }
+
+        // preview file
+        document.getElementById('file').addEventListener('change', (e) => {
+            const preview = document.getElementById('previewImage');
+            if (e.target.files.length > 0) {
+                preview.src = URL.createObjectURL(e.target.files[0]);
+                preview.style.display = 'block';
+            } else {
+                preview.style.display = 'none';
+            }
+        });
+
+        // If editing, try to load full product from API (handles server-side differences)
+        (function tryLoadIfEdit() {
+            const id = document.getElementById('productId').value;
+            if (!id) return;
+            const url = `/api/products/${encodeURIComponent(id)}`;
+            const csrf = getCsrfHeader();
+            fetch(url, { credentials: 'same-origin', headers: csrf ? { [csrf.header]: csrf.token } : {} })
+                .then(res => {
+                    if (!res.ok) return null;
+                    return res.json();
+                })
+                .then(data => {
+                    if (!data) return;
+                    // populate in case server returned more recent info
+                    document.getElementById('name').value = data.name || '';
+                    document.getElementById('description').value = data.description || '';
+                    document.getElementById('price').value = data.price != null ? data.price : '';
+                    if (data.user && data.user.id) document.getElementById('userId').value = data.user.id;
+                    if (data.categories && data.categories.length > 0) document.getElementById('categoryId').value = data.categories[0].id;
+                    if (data.imageUrl) {
+                        const prev = document.getElementById('previewImage');
+                        prev.src = data.imageUrl.startsWith('http') ? data.imageUrl : '/uploads/' + data.imageUrl;
+                        prev.style.display = 'block';
+                    }
+                })
+                .catch(err => console.warn('Could not load product details', err));
+        })();
+
+        async function submitProduct() {
+            const formMessage = document.getElementById('formMessage');
+            formMessage.style.display = 'none';
+
+            const id = document.getElementById('productId').value;
+            const name = document.getElementById('name').value.trim();
+            if (!name) {
+                formMessage.textContent = 'Name is required.';
+                formMessage.style.display = 'block';
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('name', name);
+            formData.append('description', document.getElementById('description').value.trim());
+            formData.append('price', document.getElementById('price').value);
+            const userId = document.getElementById('userId').value;
+            if (userId) formData.append('userId', userId);
+            const categoryId = document.getElementById('categoryId').value;
+            if (categoryId) formData.append('categoryId', categoryId);
+
+            const fileInput = document.getElementById('file');
+            if (fileInput.files.length > 0) formData.append('file', fileInput.files[0]);
+
+            const url = id ? `/api/products/${encodeURIComponent(id)}` : '/api/products';
+            const method = id ? 'PUT' : 'POST';
+            const csrf = getCsrfHeader();
+            const headers = {};
+            if (csrf) headers[csrf.header] = csrf.token;
+
+            try {
+                const resp = await fetch(url, {
+                    method: method,
+                    body: formData,
+                    credentials: 'same-origin',
+                    headers: headers
+                });
+
+                if (resp.ok) {
+                    // success: navigate back to list or to product
+                    let payload = null;
+                    try { payload = await resp.json(); } catch (_) { /* no json */ }
+                    const target = payload && payload.id ? `/products/${payload.id}` : '/products';
+                    window.location.href = target;
+                    return;
+                }
+
+                let errText = `Save failed (status ${resp.status})`;
+                try {
+                    const body = await resp.json();
+                    if (body && body.message) errText = body.message;
+                    else if (body) errText = JSON.stringify(body);
+                } catch (_) {
+                    const txt = await resp.text();
+                    if (txt) errText = txt;
+                }
+                formMessage.textContent = errText;
+                formMessage.style.display = 'block';
+
+            } catch (err) {
+                formMessage.textContent = 'Network error: ' + err.message;
+                formMessage.style.display = 'block';
+            }
+        }
+    </script>
+</body>
+
+</html>

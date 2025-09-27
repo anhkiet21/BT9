@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+    layout:decorate="~{layout/layout.html}">
+
+<head>
+    <title th:text="${category != null} ? ${category.name} : 'Category'">Category</title>
+</head>
+
+<body layout:fragment="content">
+    <div class="container mt-5">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 th:text="${category != null} ? ${category.name} : 'Category detail'">Category detail</h2>
+            <div>
+                <a th:href="@{/categories}" class="btn btn-secondary">Back to list</a>
+                <a th:if="${category != null}" th:href="@{/categories/edit/{id}(id=${category.id})}"
+                    class="btn btn-warning">Edit</a>
+                <form th:if="${category != null}" th:action="@{/categories/{id}/delete(id=${category.id})}"
+                    method="post" style="display:inline" onsubmit="return confirm('Delete this category?');">
+                    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+                    <button type="submit" class="btn btn-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+
+        <div th:if="${category == null}" class="alert alert-warning">Category not found.</div>
+
+        <div th:if="${category != null}" class="mb-4">
+            <div class="row">
+                <div class="col-md-2">
+                    <div th:if="${category.icon != null}">
+                        <img th:src="${category.icon.startsWith('http') ? category.icon : '/uploads/' + category.icon}"
+                            alt="icon" class="img-fluid rounded">
+                    </div>
+                    <div th:if="${category.icon == null}" class="border p-3 text-center text-muted">No icon</div>
+                </div>
+                <div class="col-md-10">
+                    <dl class="row">
+                        <dt class="col-sm-3">ID</dt>
+                        <dd class="col-sm-9" th:text="${category.id}">1</dd>
+
+                        <dt class="col-sm-3">Name</dt>
+                        <dd class="col-sm-9" th:text="${category.name}">Category name</dd>
+
+                        <dt class="col-sm-3">Description</dt>
+                        <dd class="col-sm-9" th:text="${category.description}">Description</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+
+        <h4>Products in this category</h4>
+        <div th:if="${products == null or #lists.isEmpty(products)}" class="alert alert-info">No products in this
+            category.</div>
+
+        <table th:if="${products != null and !#lists.isEmpty(products)}" class="table table-bordered">
+            <thead class="table-dark">
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Price</th>
+                    <th>Owner</th>
+                    <th>Image</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr th:each="p : ${products}">
+                    <td th:text="${p.id}">1</td>
+                    <td>
+                        <a th:href="@{/products/{id}(id=${p.id})}" th:text="${p.name}">Product name</a>
+                    </td>
+                    <td th:text="${p.price}">0.0</td>
+                    <td>
+                        <span th:if="${p.user != null}"
+                            th:text="${p.user.fullname != null ? p.user.fullname : p.user.email}">Owner</span>
+                        <span th:if="${p.user == null}">—</span>
+                    </td>
+                    <td>
+                        <img th:if="${p.imageUrl != null}"
+                            th:src="${p.imageUrl.startsWith('http') ? p.imageUrl : '/uploads/' + p.imageUrl}" width="60"
+                            height="60" alt="image" />
+                        <span th:if="${p.imageUrl == null}">—</span>
+                    </td>
+                    <td>
+                        <a th:href="@{/products/{id}(id=${p.id})}" class="btn btn-info btn-sm">View</a>
+                        <a th:href="@{/products/edit/{id}(id=${p.id})}" class="btn btn-warning btn-sm">Edit</a>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</body>
+
+</html>

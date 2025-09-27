@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+    layout:decorate="~{layout/layout.html}">
+
+<head>
+    <title>Create / Edit Category</title>
+    <!-- Optional: Spring CSRF token meta (if using Thymeleaf + Spring Security) -->
+    <meta name="_csrf" th:content="${_csrf.token}" />
+    <meta name="_csrf_header" th:content="${_csrf.headerName}" />
+</head>
+
+<body layout:fragment="content">
+    <div>
+        <div class="container mt-5">
+            <h2>Create / Edit Category</h2>
+
+            <form id="categoryForm" enctype="multipart/form-data" novalidate>
+                <input type="hidden" id="categoryId" name="id" value="">
+                <div class="mb-3">
+                    <label for="name" class="form-label">Name</label>
+                    <input type="text" class="form-control" id="name" name="name" required>
+                    <div class="invalid-feedback">Name is required.</div>
+                </div>
+                <div class="mb-3">
+                    <label for="description" class="form-label">Description</label>
+                    <textarea class="form-control" id="description" name="description" rows="2"></textarea>
+                </div>
+                <div class="mb-3">
+                    <label for="file" class="form-label">Icon</label>
+                    <input type="file" class="form-control" id="file" name="file" accept="image/*">
+                    <img id="previewIcon" src="" alt="icon" width="50" height="50"
+                        style="margin-top:10px; display:none;">
+                </div>
+
+                <div id="formMessage" class="mb-3 text-danger" style="display:none"></div>
+
+                <button type="submit" class="btn btn-primary">Save Category</button>
+                <a href="/categories" class="btn btn-secondary">Cancel</a>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const apiBase = '/api/categories';
+        const form = document.getElementById('categoryForm');
+        const categoryIdInput = document.getElementById('categoryId');
+        const nameInput = document.getElementById('name');
+        const descInput = document.getElementById('description');
+        const fileInput = document.getElementById('file');
+        const previewIcon = document.getElementById('previewIcon');
+        const formMessage = document.getElementById('formMessage');
+
+        // Try to read CSRF token from meta (Thymeleaf + Spring Security) or cookie XSRF-TOKEN
+        function getCsrfHeader() {
+            const headerMeta = document.querySelector('meta[name="_csrf_header"]');
+            const tokenMeta = document.querySelector('meta[name="_csrf"]');
+            if (headerMeta && tokenMeta) {
+                return { header: headerMeta.getAttribute('content'), token: tokenMeta.getAttribute('content') };
+            }
+            // fallback: cookie named XSRF-TOKEN
+            const match = document.cookie.match(/(^|;)\\s*XSRF-TOKEN=([^;]+)/);
+            if (match) {
+                return { header: 'X-XSRF-TOKEN', token: decodeURIComponent(match[2]) };
+            }
+            return null;
+        }
+
+        // Get ID from URL (expect path like /admin/category/{id} or /admin/category/create)
+        (function initEditId() {
+            const pathParts = window.location.pathname.split('/').filter(p => p.length);
+            const lastPart = pathParts[pathParts.length - 1];
+            // treat numeric lastPart as id
+            if (lastPart && /^\d+$/.test(lastPart)) {
+                loadCategory(lastPart);
+            }
+        })();
+
+        async function loadCategory(id) {
+            try {
+                const res = await fetch(`${apiBase}/${id}`, { credentials: 'same-origin' });
+                if (!res.ok) {
+                    formMessage.style.display = 'block';
+                    formMessage.textContent = `Failed to load category (status ${res.status})`;
+                    return;
+                }
+                const cat = await res.json();
+                if (!cat) return;
+                categoryIdInput.value = cat.id || '';
+                nameInput.value = cat.name || '';
+                descInput.value = cat.description || '';
+                if (cat.icon) {
+                    previewIcon.src = cat.icon.startsWith('http') ? cat.icon : (`/uploads/${cat.icon}`);
+                    previewIcon.style.display = 'block';
+                }
+            } catch (err) {
+                formMessage.style.display = 'block';
+                formMessage.textContent = 'Error loading category: ' + err.message;
+            }
+        }
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                previewIcon.src = URL.createObjectURL(e.target.files[0]);
+                previewIcon.style.display = 'block';
+            }
+        });
+
+        function validateForm() {
+            let ok = true;
+            if (!nameInput.value || !nameInput.value.trim()) {
+                nameInput.classList.add('is-invalid');
+                ok = false;
+            } else {
+                nameInput.classList.remove('is-invalid');
+            }
+            return ok;
+        }
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            formMessage.style.display = 'none';
+            if (!validateForm()) {
+                formMessage.style.display = 'block';
+                formMessage.textContent = 'Please fix validation errors.';
+                return;
+            }
+
+            const id = categoryIdInput.value;
+            const formData = new FormData();
+            formData.append('name', nameInput.value.trim());
+            formData.append('description', descInput.value ? descInput.value.trim() : '');
+            if (fileInput.files.length > 0) {
+                formData.append('file', fileInput.files[0]);
+            }
+
+            let method = 'POST';
+            let url = apiBase;
+            if (id) {
+                method = 'PUT';
+                url = `${apiBase}/${encodeURIComponent(id)}`;
+            }
+
+            const csrf = getCsrfHeader();
+            const headers = { 'Accept': 'application/json' };
+            if (csrf) headers[csrf.header] = csrf.token;
+
+            try {
+                const res = await fetch(url, {
+                    method: method,
+                    body: formData,
+                    headers: headers,
+                    credentials: 'same-origin'
+                });
+
+                if (res.status === 204 || res.status === 200 || res.status === 201) {
+                    // try to get returned JSON (may be empty)
+                    let payload = null;
+                    try { payload = await res.json(); } catch (_) { /* ignore */ }
+
+                    // If server returns created/updated resource, use its id for redirect
+                    const newId = (payload && payload.id) ? payload.id : id;
+                    alert('Category saved!');
+                    window.location.href = '/categories' + (newId ? `/${newId}` : '');
+                    return;
+                }
+
+                // handle validation error JSON
+                let errText = `Save failed (status ${res.status})`;
+                try {
+                    const err = await res.json();
+                    if (err && err.message) errText = err.message;
+                    else if (err && err.errors) errText = JSON.stringify(err.errors);
+                } catch (_) {
+                    // fallback to text
+                    const txt = await res.text();
+                    if (txt) errText = txt;
+                }
+
+                formMessage.style.display = 'block';
+                formMessage.textContent = errText;
+
+            } catch (err) {
+                formMessage.style.display = 'block';
+                formMessage.textContent = 'Network error: ' + err.message;
+            }
+        });
+    </script>
+
+</body>
+
+</html>
